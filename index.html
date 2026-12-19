@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play to Win</title>
+<style>
+  :root{--felt:#0f3d2e;--brass:#c8a24a;--cherry:#c0302b;--ivory:#f5eedc;--ink:#1a1210}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 50% 30%,#1b5a44,var(--felt) 70%);font-family:Rockwell,Georgia,serif;color:var(--ivory);padding:24px}
+  main{display:grid;grid-template-columns:auto minmax(260px,340px);gap:40px;align-items:center;max-width:780px}
+  @media(max-width:640px){main{grid-template-columns:1fr;justify-items:center}}
+  h1{font-size:2.2rem;margin:0 0 4px}
+  p.sub{margin:0 0 16px;opacity:.85}
+  button,a.go{display:inline-block;margin-top:14px;padding:13px 22px;border:0;border-radius:6px;background:var(--cherry);color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer;text-decoration:none;font-family:inherit}
+  button:disabled{opacity:.6;cursor:wait}
+  a.go{background:var(--brass);color:var(--ink)}
+  [hidden]{display:none!important}
+  button:focus-visible,a.go:focus-visible{outline:3px solid #fff;outline-offset:2px}
+  #msg{min-height:1.4em;margin-top:14px}
+  .prize{background:var(--ivory);color:var(--ink);border:3px solid var(--brass);border-radius:8px;padding:14px 16px;margin-top:12px}
+  .prize div{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+  .prize code{font-size:1.1rem;font-weight:700;user-select:all}
+  .reel text{transition:none}
+  svg.spinning .reel{animation:spin .12s linear infinite}
+  @keyframes spin{0%{transform:translateY(-8px)}100%{transform:translateY(8px)}}
+  @media(prefers-reduced-motion:reduce){svg.spinning .reel{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <svg id="machine" width="240" height="320" viewBox="0 0 240 320" role="img" aria-label="Slot machine figurine">
+    <rect x="30" y="20" width="160" height="270" rx="18" fill="#c0302b" stroke="#c8a24a" stroke-width="6"/>
+    <rect x="30" y="290" width="160" height="14" rx="4" fill="#1a1210"/>
+    <text x="110" y="62" text-anchor="middle" font-size="22" font-weight="700" fill="#f5eedc" font-family="Georgia,serif">PLAY TO WIN</text>
+    <rect x="48" y="85" width="124" height="80" rx="8" fill="#f5eedc" stroke="#1a1210" stroke-width="4"/>
+    <g font-size="44" text-anchor="middle">
+      <text class="reel" id="r0" x="76" y="140">🍒</text>
+      <text class="reel" id="r1" x="110" y="140">🍋</text>
+      <text class="reel" id="r2" x="144" y="140">🔔</text>
+    </g>
+    <rect x="62" y="190" width="96" height="40" rx="8" fill="#c8a24a"/>
+    <circle cx="110" cy="260" r="12" fill="#1a1210"/>
+    <rect x="196" y="80" width="10" height="90" rx="5" fill="#c8a24a"/>
+    <circle cx="201" cy="72" r="14" fill="#1a1210" stroke="#c8a24a" stroke-width="3"/>
+  </svg>
+
+  <section>
+    <h1>Play to Win</h1>
+    <p class="sub">Hit three 7s to win your login.</p>
+    <button id="spin" type="button">Spin</button>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <div id="prize" class="prize" hidden>
+      <div><span>Username</span><code id="pUser"></code></div>
+      <div><span>Password</span><code id="pPass"></code></div>
+    </div>
+    <a id="next" class="go" hidden href="/login.html">Go to login</a>
+  </section>
+</main>
+
+<script>
+  const SYMBOLS = ['🍒','🍋','🔔','⭐','7️⃣'];
+  const machine = document.getElementById('machine');
+  const spinBtn = document.getElementById('spin');
+  const msg = document.getElementById('msg');
+  const reels = [0,1,2].map(i => document.getElementById('r'+i));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  spinBtn.addEventListener('click', async () => {
+    spinBtn.disabled = true;
+    msg.textContent = '';
+    machine.classList.add('spinning');
+    // flicker symbols while waiting for the server's result
+    const flicker = setInterval(() => reels.forEach(r => r.textContent = SYMBOLS[Math.floor(Math.random()*SYMBOLS.length)]), 90);
+    try {
+      // The server decides the result, so it cannot be faked in the browser.
+      const [res] = await Promise.all([fetch('/api/spin', {method:'POST', credentials:'same-origin'}), wait(reduce ? 0 : 1400)]);
+      const data = await res.json();
+      clearInterval(flicker);
+      machine.classList.remove('spinning');
+      if (!res.ok) throw new Error(data.error || 'Spin failed');
+      data.reels.forEach((s, i) => reels[i].textContent = s);
+      if (data.jackpot) {
+        msg.textContent = 'JACKPOT! Save these details now.';
+        document.getElementById('pUser').textContent = data.username;
+        document.getElementById('pPass').textContent = data.password;
+        document.getElementById('prize').hidden = false;
+        document.getElementById('next').hidden = false;   // redirect button appears on jackpot
+        spinBtn.hidden = true;
+      } else {
+        msg.textContent = 'No luck. Spin again!';
+        spinBtn.disabled = false;
+      }
+    } catch (e) {
+      clearInterval(flicker);
+      machine.classList.remove('spinning');
+      msg.textContent = e.message === 'Spin failed' ? 'Something went wrong. Try again.' : e.message;
+      spinBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
